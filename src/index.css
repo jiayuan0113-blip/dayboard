@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+:root {
+  /* 2026-12-16 iOS 系统色 + 黑色主卡显得太重，改成一套低饱和配色：
+     彩色全部取自莫奈《印象·日出》，中性色用 Radix sand（偏暖的灰）。 */
+  --bg: #f9f9f8;            /* sand 2 */
+  --surface: #ffffff;
+  --surface-2: #f1f0ef;     /* sand 3 */
+  --surface-3: #e9e8e6;     /* sand 4 */
+  --border: #e4e3e0;        /* sand 5 附近 */
+  --grid: #eeedea;          /* 日程网格线，比 --border 淡一档（2026-12-16 她说「日历页的线 颜色可以再淡一点」） */
+  --ring: #cfceca;          /* sand 7：空勾选框的圈 */
+  --hero: color-mix(in oklab, #73848a 45%, #f9f9f8);   /* 原画没加载出来时的底色：石板灰的水，调浅 */
+  --text: #21201c;          /* sand 12 */
+  --text-2: #63635e;        /* sand 11 */
+  --text-3: #82827c;        /* sand 10 */
+  --accent: #496b66;        /* 水面的青绿 */
+  --accent-soft: color-mix(in oklab, #496b66 12%, transparent);
+  --red: color-mix(in oklab, #ca6348 88%, #21201c);   /* 太阳，压一点深好当文字 */
+  --orange: #ab7f64;        /* 晨空橙褐 */
+  --yellow: #81745a;        /* 赭石 */
+  --green: #58715e;
+  --teal: #496b66;
+  --blue: #607f87;          /* 石板蓝的水 */
+  --indigo: #898892;        /* 雾紫灰 */
+  --purple: #958789;
+  --pink: #958789;
+  --shadow: 0 1px 2px rgba(33,32,28,0.04), 0 8px 24px rgba(33,32,28,0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111110;          /* sand dark 1 */
+    --surface: #191918;
+    --surface-2: #222221;
+    --surface-3: #2a2a28;
+    --border: #31312e;
+    --grid: #262624;
+    --ring: #494844;
+    --hero: color-mix(in oklab, #73848a 45%, #111110);
+    --text: #eeeeec;
+    --text-2: #b5b3ad;
+    --text-3: #7c7b74;
+    /* 画里的颜色在黑底上偏暗，统一提亮一档 */
+    --accent: color-mix(in oklab, #496b66 72%, #fff);
+    --accent-soft: color-mix(in oklab, #496b66 30%, transparent);
+    --red: color-mix(in oklab, #ca6348 82%, #fff);
+    --orange: color-mix(in oklab, #ab7f64 80%, #fff);
+    --yellow: color-mix(in oklab, #81745a 72%, #fff);
+    --green: color-mix(in oklab, #58715e 72%, #fff);
+    --teal: color-mix(in oklab, #496b66 72%, #fff);
+    --blue: color-mix(in oklab, #607f87 75%, #fff);
+    --indigo: color-mix(in oklab, #898892 85%, #fff);
+    --purple: color-mix(in oklab, #958789 85%, #fff);
+    --pink: color-mix(in oklab, #958789 85%, #fff);
+    --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.5);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-grid: var(--grid);
+  --color-ink: var(--text);
+  --color-ink-2: var(--text-2);
+  --color-ink-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-red: var(--red);
+  --color-orange: var(--orange);
+  --color-yellow: var(--yellow);
+  --color-green: var(--green);
+  --color-blue: var(--blue);
+  --color-purple: var(--purple);
+  --color-teal: var(--teal);
+  --color-indigo: var(--indigo);
+  --color-pink: var(--pink);
+  --color-hero: var(--hero);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; }
+/* 放进 base 层：不在层里的规则会压过 Tailwind 的 text-[..]，按钮上写的字号就全不生效 */
+@layer base {
+  input, textarea, button, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; }
+/* 大数字用细衬线 */
+.serif { font-family: ui-serif, "New York", Georgia, serif; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.pressable { transition: transform .12s cubic-bezier(0.23, 1, 0.32, 1), opacity .12s ease; }
+.pressable:active { transform: scale(0.97); }
+.fade-in { animation: fade .18s ease; }
+/* 主卡的画：进场时慢慢浮出来 */
+@media (prefers-reduced-motion: no-preference) { .hero-art { animation: drift .9s cubic-bezier(0.23, 1, 0.32, 1) both; } }
+@keyframes drift { from { transform: scale(1.05); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes fade { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none; } }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+/* 用 margin 而不是 padding：padding 会盖掉元素自己写的 pt-* */
+.safe-top { margin-top: env(safe-area-inset-top); }
+.no-select { user-select: none; -webkit-user-select: none; }
+.touch-none { touch-action: none; }
+/* 可拖的条目：允许手指照常滚动，长按 180ms 后才变拖拽（dnd-kit 激活后自己拦滚动） */
+.drag-touch { touch-action: manipulation; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* 内层滚动到头不带着外层一起弹 */
+.overflow-auto, .overflow-y-auto { overscroll-behavior: contain; }
