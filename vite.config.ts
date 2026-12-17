@@ -14,7 +14,7 @@ export default defineConfig({
         name: 'Dayboard',
         short_name: 'Dayboard',
         description: '日程 · 合集 · 四象限 · 反思',
-        theme_color: '#4772fa',
+        theme_color: '#ffffff',
         background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
