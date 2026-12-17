@@ -17,19 +17,24 @@ import { prioColor } from '../lib/taskView'
 import { useTaskMenu } from '../components/TaskMenu'
 import { CaretLeftIcon, CaretRightIcon, TrayIcon, XIcon, PlusIcon } from '@phosphor-icons/react'
 import { tone, inkOf, fillOf } from '../lib/palette'
+import { InlineAdd, TitleInput, justDragged, markDragEnd } from '../components/ScheduleBits'
+import { DayLine } from './DayLine'
+import { MonthView, monthDays, monthShift } from './MonthView'
+import { useViewDate } from '../lib/viewDate'
+
+type Mode = 'day' | 'week' | 'month'
+const MODES: { value: Mode; label: string }[] = [{ value: 'day', label: '日' }, { value: 'week', label: '周' }, { value: 'month', label: '月' }]
 
 // 一小时的高度：桌面照滴答压紧，一屏看完整天；手机留够手指拖拽的空间
 const HOUR_PX = typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches ? 48 : 36
 const GUTTER = 48
 const MIN_COL = 140 // 周视图每列保底宽度，不够就横向滚动；140 让 1440 宽的屏幕开着「未安排」也放得下七天
-let lastDragEnd = 0
 // 周数照滴答：一年里第一个完整的周一开始的那周算第 1 周
 const weekNo = (monday: string) => {
   const d = parseISO(monday), jan1 = startOfYear(d)
   const firstMonday = (8 - jan1.getDay()) % 7 + 1          // 1 月里第一个周一是几号
   return Math.floor((differenceInCalendarDays(d, jan1) - (firstMonday - 1)) / 7) + 1
 }
-const justDragged = () => Date.now() - lastDragEnd < 250
 
 type Props = { onOpen: (id: string) => void }
 
@@ -38,12 +43,19 @@ export default function Schedule({ onOpen }: Props) {
   const wide = useMedia('(min-width: 1280px)')
   const selectedId = useSelectedId()
   // 没手动选过时：手机看今天一天，电脑看一周排计划；选过就按选的来（每台设备各记各的）
-  const [mode, setModeRaw] = useState<'day' | 'week'>(() => {
-    try { const v = localStorage.getItem('dayboard-mode'); if (v === 'day' || v === 'week') return v } catch { /* 无痕模式 */ }
+  const [mode, setModeRaw] = useState<Mode>(() => {
+    try { const v = localStorage.getItem('dayboard-mode'); if (v === 'day' || v === 'week' || v === 'month') return v } catch { /* 无痕模式 */ }
     return window.matchMedia('(max-width: 767px)').matches ? 'day' : 'week'
   })
-  const setMode = (m: 'day' | 'week') => { setModeRaw(m); try { localStorage.setItem('dayboard-mode', m) } catch { /* 无痕模式 */ } }
+  const setMode = (m: Mode) => { setModeRaw(m); try { localStorage.setItem('dayboard-mode', m) } catch { /* 无痕模式 */ } }
   const [anchor, setAnchor] = useState(todayStr())
+  // 告诉手机右下角的大加号现在看的是哪天：日视图就是这天；手机月视图由 MonthView 自己报选中的那天；周视图没有
+  useEffect(() => {
+    const set = useViewDate.getState().set
+    if (mode === 'day') set(anchor)
+    else if (mode === 'week' || !mobile) set(null)
+  }, [mode, anchor, mobile])
+  useEffect(() => () => useViewDate.getState().set(null), [])
   // 宽屏默认常驻「未安排」，排计划就是从右往左拖；手动开关过就记住
   const [trayPref, setTrayPref] = useState<boolean | null>(() => {
     try { const v = localStorage.getItem('dayboard-tray'); return v === '1' ? true : v === '0' ? false : null } catch { return null }
@@ -69,7 +81,7 @@ export default function Schedule({ onOpen }: Props) {
   const [trayHidden, setTrayHidden] = useState(false)
   const [, tick] = useState(0)
 
-  const days = useMemo(() => mode === 'day' ? [anchor] : weekDays(anchor), [mode, anchor])
+  const days = useMemo(() => mode === 'day' ? [anchor] : mode === 'week' ? weekDays(anchor) : monthDays(anchor), [mode, anchor])
   // 色块颜色就是清单的颜色，还在收集箱的用中性暖灰（2026-12-16 标签并进清单，她说「ai 自动归类到不同清单来换颜色」）
   const colorOf = (t: Task) => tone(lists.find(l => l.id === t.listId)?.color) ?? 'var(--text-3)'
 
@@ -78,7 +90,7 @@ export default function Schedule({ onOpen }: Props) {
     useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }),
   )
 
-  useEffect(() => { scrollRef.current?.scrollTo({ top: 7 * HOUR_PX }) }, [])
+  useEffect(() => { if (mode === 'week') scrollRef.current?.scrollTo({ top: 7 * HOUR_PX }) }, [mode])
   useEffect(() => { const i = setInterval(() => tick(x => x + 1), 60_000); return () => clearInterval(i) }, [])
   // 周视图放不下七天时，横向滚到今天那一列（前面留半列看到昨天）
   useEffect(() => {
@@ -105,15 +117,17 @@ export default function Schedule({ onOpen }: Props) {
     return !(p && head && p.y <= head.bottom)
   }
   const onDragEnd = (e: DragEndEvent) => {
-    setActiveId(null); setTrayHidden(false); lastDragEnd = Date.now()
+    setActiveId(null); setTrayHidden(false); markDragEnd()
     const { active, over } = e
     const p = lastPointer()
     const target = dropTargetAt(p)?.dataset.drop ?? (over ? String(over.id) : null)
     if (!target) return
     const [kind, taskId] = String(active.id).split(':')
-    const [overKind, overDate] = target.split(':')
+    const [overKind, overDate, overMin] = target.split(':')
     if (overKind === 'tray') { update(taskId, { date: null, startMin: null }); return }
     if (overKind === 'allday') { update(taskId, { date: overDate, startMin: null }); return }
+    if (overKind === 'day') { update(taskId, { date: overDate }); return }                    // 月视图换一天，时间不动
+    if (overKind === 'slot') { update(taskId, { date: overDate, startMin: Number(overMin) }); return } // 日视图的空当
     if (overKind === 'col') {
       const col = document.querySelector<HTMLElement>(`[data-col="${overDate}"]`)
       if (!col) return
@@ -127,18 +141,22 @@ export default function Schedule({ onOpen }: Props) {
     }
   }
 
-  const title = mode === 'day' ? fmtDate(anchor, 'M月d日') : fmtDate(days[0], 'M月')
+  const title = mode === 'day' ? fmtDate(anchor, 'M月d日') : mode === 'week' ? fmtDate(days[0], 'M月') : fmtDate(anchor, 'M月')
   const near = Math.abs(daysFromToday(anchor)) <= 1
   const subtitle = mode === 'day'
     ? <>{fmtDate(anchor, 'EEEE')}{near && <span className="text-accent ml-2">{humanDate(anchor)}</span>}</>
-    : <>{fmtDate(days[0], 'yyyy年')}<span className="ml-2">第{weekNo(days[0])}周</span>{days.includes(todayStr()) && <span className="text-accent ml-2">本周</span>}</>
+    : mode === 'week'
+      ? <>{fmtDate(days[0], 'yyyy年')}<span className="ml-2">第{weekNo(days[0])}周</span>{days.includes(todayStr()) && <span className="text-accent ml-2">本周</span>}</>
+      : <>{fmtDate(anchor, 'yyyy年')}{anchor.slice(0, 7) === todayStr().slice(0, 7) && <span className="text-accent ml-2">本月</span>}</>
+  const go = (n: number) => setAnchor(mode === 'month' ? monthShift(anchor, n) : shiftDate(anchor, n * step))
   const navGroup = (
     <div className="flex items-center rounded-full bg-surface no-select h-8">
-      <button onClick={() => setAnchor(shiftDate(anchor, -step))} aria-label="往前" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretLeftIcon size={15} weight="bold" /></button>
+      <button onClick={() => go(-1)} aria-label="往前" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretLeftIcon size={15} weight="bold" /></button>
       <button onClick={() => setAnchor(todayStr())} className="px-1 h-8 text-[13px] font-semibold whitespace-nowrap">今天</button>
-      <button onClick={() => setAnchor(shiftDate(anchor, step))} aria-label="往后" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretRightIcon size={15} weight="bold" /></button>
+      <button onClick={() => go(1)} aria-label="往后" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretRightIcon size={15} weight="bold" /></button>
     </div>
   )
+  const openDay = (d: string) => { setAnchor(d); setMode('day') }
   const trayButton = (
     <button onClick={() => setShowTray(v => !v)} aria-label="未安排"
       className={`h-8 px-3 rounded-full text-[13px] font-semibold flex items-center gap-1.5 pressable ${showTray ? 'bg-accent text-white' : 'bg-surface text-ink-2'}`}>
@@ -154,7 +172,7 @@ export default function Schedule({ onOpen }: Props) {
       <div className="flex flex-col h-full">
         {mobile ? (
           <header className="px-4 pt-2 pb-3 safe-top">
-            <div className="flex items-center gap-2 h-10">{navGroup}<div className="flex-1" /><Segmented value={mode} options={[{ value: 'day', label: '日' }, { value: 'week', label: '周' }]} onChange={setMode} />{trayButton}</div>
+            <div className="flex items-center gap-2 h-10">{navGroup}<div className="flex-1" /><Segmented value={mode} options={MODES} onChange={setMode} />{trayButton}</div>
             <div className="text-[13px] font-medium text-ink-3 h-5 mt-1">{subtitle}</div>
             <h1 className="text-[26px] leading-tight font-semibold tracking-tight">{title}</h1>
           </header>
@@ -165,7 +183,7 @@ export default function Schedule({ onOpen }: Props) {
               <h1 className="text-[28px] leading-tight font-semibold tracking-tight whitespace-nowrap">{title}</h1>
             </div>
             <div className="flex items-center gap-2 pb-1">
-              <Segmented value={mode} options={[{ value: 'day', label: '日' }, { value: 'week', label: '周' }]} onChange={setMode} />
+              <Segmented value={mode} options={MODES} onChange={setMode} />
               {navGroup}
               <button onClick={() => { const t = todayStr(); if (!days.includes(t)) setAnchor(t); setAddingDate(t) }} title="添加到今天"
                 className="w-8 h-8 rounded-full bg-accent text-white flex items-center justify-center pressable"><PlusIcon size={17} weight="bold" /></button>
@@ -175,44 +193,62 @@ export default function Schedule({ onOpen }: Props) {
         )}
 
         <div className="flex flex-1 min-h-0 relative gap-4 px-2 md:px-6 pb-2 md:pb-6">
-          {/* 一个容器同时管横竖滚动：表头和全天行贴顶，左侧时间刻度贴左，横滑时始终看得到时间 */}
-          <div ref={scrollRef} className="flex-1 min-w-0 overflow-auto relative isolate bg-surface rounded-2xl">
-            <div className="flex flex-col" style={{ minWidth }}>
-              <div ref={headRef} className="sticky top-0 z-40 bg-surface">
-                {mode === 'week' && (
+          {mode === 'week' ? (
+            <>
+            {/* 一个容器同时管横竖滚动：表头和全天行贴顶，左侧时间刻度贴左，横滑时始终看得到时间 */}
+            <div ref={scrollRef} className="flex-1 min-w-0 overflow-auto relative isolate bg-surface rounded-2xl">
+              <div className="flex flex-col" style={{ minWidth }}>
+                <div ref={headRef} className="sticky top-0 z-40 bg-surface">
                   <div className="flex pr-2 h-8 items-end pb-0.5">
                     <div className="sticky left-0 z-10 shrink-0 bg-surface h-full" style={{ width: GUTTER }} />
                     {days.map(d => (
                       <div key={d} className={`flex-1 text-center text-[12px] font-medium ${d === todayStr() ? 'text-accent' : 'text-ink-3'}`}>{fmtDate(d, 'EEE')}</div>
                     ))}
                   </div>
-                )}
-                <div className="flex border-b border-grid pr-2">
-                  <div className="sticky left-0 z-10 shrink-0 bg-surface" style={{ width: GUTTER }} />
+                  <div className="flex border-b border-grid pr-2">
+                    <div className="sticky left-0 z-10 shrink-0 bg-surface" style={{ width: GUTTER }} />
+                    {days.map(d => (
+                      <AllDayCell key={d} date={d} onOpen={onOpen}
+                        tasks={tasks.filter(t => t.date === d && t.startMin === null).sort((a, b) => Number(a.done) - Number(b.done) || a.order - b.order)}
+                        onAdd={title => addTask({ title, date: d })} colorOf={colorOf} isToday={d === todayStr()}
+                        adding={addingDate === d} onStart={() => setAddingDate(d)} onStop={() => setAddingDate(x => x === d ? null : x)} />
+                    ))}
+                  </div>
+                </div>
+                <div className="flex pr-2 no-select" style={{ height: 24 * HOUR_PX }}>
+                  <div className="sticky left-0 z-30 shrink-0 bg-surface no-select" style={{ width: GUTTER }}>
+                    {Array.from({ length: 24 }, (_, h) => (
+                      <div key={h} className="absolute right-1.5 text-[10.5px] text-ink-3 tabular-nums -translate-y-1/2" style={{ top: h * HOUR_PX }}>{h === 0 ? '' : `${String(h).padStart(2, '0')}:00`}</div>
+                    ))}
+                  </div>
                   {days.map(d => (
-                    <AllDayCell key={d} date={d} onOpen={onOpen}
-                      tasks={tasks.filter(t => t.date === d && t.startMin === null).sort((a, b) => Number(a.done) - Number(b.done) || a.order - b.order)}
-                      onAdd={title => addTask({ title, date: d })} colorOf={colorOf} single={mode === 'day'} isToday={d === todayStr()}
-                      adding={addingDate === d} onStart={() => setAddingDate(d)} onStop={() => setAddingDate(x => x === d ? null : x)} />
+                    <DayColumn key={d} date={d} onOpen={onOpen} colorOf={colorOf}
+                      tasks={tasks.filter(t => t.date === d && t.startMin !== null)}
+                      onCreate={(min, dur) => { const t = addTask({ title: '', date: d, startMin: min, durationMin: dur }); setEditingId(t.id) }}
+                      onResize={(id, dur) => update(id, { durationMin: dur })}
+                      editingId={editingId} onEditDone={() => setEditingId(null)} />
                   ))}
                 </div>
-              </div>
-              <div className="flex pr-2 no-select" style={{ height: 24 * HOUR_PX }}>
-                <div className="sticky left-0 z-30 shrink-0 bg-surface no-select" style={{ width: GUTTER }}>
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <div key={h} className="absolute right-1.5 text-[10.5px] text-ink-3 tabular-nums -translate-y-1/2" style={{ top: h * HOUR_PX }}>{h === 0 ? '' : `${String(h).padStart(2, '0')}:00`}</div>
-                  ))}
-                </div>
-                {days.map(d => (
-                  <DayColumn key={d} date={d} onOpen={onOpen} colorOf={colorOf}
-                    tasks={tasks.filter(t => t.date === d && t.startMin !== null)}
-                    onCreate={(min, dur) => { const t = addTask({ title: '', date: d, startMin: min, durationMin: dur }); setEditingId(t.id) }}
-                    onResize={(id, dur) => update(id, { durationMin: dur })}
-                    editingId={editingId} onEditDone={() => setEditingId(null)} />
-                ))}
               </div>
             </div>
-          </div>
+            </>
+          ) : mode === 'day' ? (
+            <div key="day" ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto overscroll-contain">
+              <DayLine date={anchor} tasks={tasks} colorOf={colorOf} mobile={mobile} onOpen={onOpen} onPick={setAnchor}
+                onCreate={(min, dur) => { const t = addTask({ title: '', date: anchor, startMin: min, durationMin: dur }); setEditingId(t.id) }}
+                editingId={editingId} onEditDone={() => setEditingId(null)}
+                adding={addingDate === anchor} onStartAdd={() => setAddingDate(anchor)} onStopAdd={() => setAddingDate(x => x === anchor ? null : x)}
+                onAddLoose={title => addTask({ title, date: anchor })} />
+            </div>
+          ) : mobile ? (
+            <div key="month" ref={scrollRef} className="flex-1 min-w-0 overflow-y-auto overscroll-contain">
+              <MonthView anchor={anchor} tasks={tasks} colorOf={colorOf} mobile onOpen={onOpen} onDay={openDay}
+                addingDate={addingDate} onStartAdd={setAddingDate} onStopAdd={d => setAddingDate(x => x === d ? null : x)} onAdd={(d, title) => addTask({ title, date: d })} />
+            </div>
+          ) : (
+            <MonthView anchor={anchor} tasks={tasks} colorOf={colorOf} mobile={false} onOpen={onOpen} onDay={openDay}
+              addingDate={addingDate} onStartAdd={setAddingDate} onStopAdd={d => setAddingDate(x => x === d ? null : x)} onAdd={(d, title) => addTask({ title, date: d })} />
+          )}
 
           {trayVisible && (
             <Tray tasks={tray} onOpen={onOpen} onAdd={title => addTask({ title })} mobile={mobile} hidden={trayHidden} onClose={() => setShowTray(() => false)} />
@@ -229,40 +265,24 @@ export default function Schedule({ onOpen }: Props) {
 }
 
 /* ---------- 全天行 ---------- */
-function AllDayCell({ date, tasks, onOpen, onAdd, colorOf, single, isToday, adding, onStart, onStop }: { date: string; tasks: Task[]; onOpen: (id: string) => void; onAdd: (t: string) => void; colorOf: (t: Task) => string; single: boolean; isToday: boolean; adding: boolean; onStart: () => void; onStop: () => void }) {
+function AllDayCell({ date, tasks, onOpen, onAdd, colorOf, isToday, adding, onStart, onStop }: { date: string; tasks: Task[]; onOpen: (id: string) => void; onAdd: (t: string) => void; colorOf: (t: Task) => string; isToday: boolean; adding: boolean; onStart: () => void; onStop: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `allday:${date}` })
   return (
     <div ref={setNodeRef} data-drop={`allday:${date}`}
       onClick={e => { if (e.target === e.currentTarget) onStart() }}  // 点空白处直接开始输入
       className={`group/cell flex-1 min-w-0 min-h-[44px] px-1 pt-1 pb-1.5 flex flex-col gap-[3px] transition-colors cursor-text ${isOver ? 'bg-accent-soft' : ''} border-l border-grid`}>
-      {!single && (
-        <div className="h-6 flex items-center px-1 pointer-events-none">
-          <span className={`min-w-[26px] h-[26px] px-1 rounded-full flex items-center justify-center text-[15px] font-semibold tabular-nums ${isToday ? 'bg-accent text-white' : 'text-ink'}`}>{fmtDate(date, 'd')}</span>
-        </div>
-      )}
+      <div className="h-6 flex items-center px-1 pointer-events-none">
+        <span className={`min-w-[26px] h-[26px] px-1 rounded-full flex items-center justify-center text-[15px] font-semibold tabular-nums ${isToday ? 'bg-accent text-white' : 'text-ink'}`}>{fmtDate(date, 'd')}</span>
+      </div>
       {tasks.map(t => <AllDayChip key={t.id} task={t} color={colorOf(t)} onOpen={onOpen} />)}
       {adding
-        ? <InlineAdd onAdd={onAdd} onClose={onStop} placeholder={single ? '今天打算做、但不确定时间的事' : '添加'} />
+        ? <InlineAdd onAdd={onAdd} onClose={onStop} placeholder="添加" />
         : (
-          <button onClick={onStart} className={`text-left text-[12px] text-ink-3 hover:text-ink-2 px-1.5 h-[22px] rounded flex items-center gap-1 ${single ? '' : 'opacity-0 group-hover/cell:opacity-100 transition-opacity'}`}>
-            <PlusIcon size={12} weight="bold" />{single ? '添加不定时间的事' : '添加'}
+          <button onClick={onStart} className="text-left text-[12px] text-ink-3 hover:text-ink-2 px-1.5 h-[22px] rounded flex items-center gap-1 opacity-0 group-hover/cell:opacity-100 transition-opacity">
+            <PlusIcon size={12} weight="bold" />添加
           </button>
         )}
     </div>
-  )
-}
-/** 就地输入：回车加一条并继续输入，Esc 或点别处收起；收起时有字就顺手存掉 */
-function InlineAdd({ onAdd, onClose, placeholder }: { onAdd: (t: string) => void; onClose: () => void; placeholder: string }) {
-  const [v, setV] = useState('')
-  const submit = () => { const t = v.trim(); if (t) onAdd(t); setV(''); return !!t }
-  return (
-    <input autoFocus value={v} onChange={e => setV(e.target.value)} placeholder={placeholder}
-      onKeyDown={e => {
-        if (e.key === 'Enter') { e.preventDefault(); submit() }
-        if (e.key === 'Escape') { submit(); onClose() }
-      }}
-      onBlur={() => { submit(); onClose() }}
-      className="w-full h-[24px] rounded-md px-1.5 text-[12px] bg-surface-2 outline-none ring-2 ring-accent/40 placeholder:text-ink-3 fade-in" />
   )
 }
 function AllDayChip({ task, color, onOpen }: { task: Task; color: string; onOpen: (id: string) => void }) {
@@ -414,7 +434,7 @@ function Block({ task, lane, lanes, color, onOpen, onResize, editing, onEditDone
     e.stopPropagation(); e.preventDefault()
     const y0 = e.clientY, d0 = task.durationMin
     const move = (ev: PointerEvent) => onResize(task.id, clamp(snap(d0 + (ev.clientY - y0) / HOUR_PX * 60), 15, 24 * 60 - task.startMin!))
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); lastDragEnd = Date.now() }
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); markDragEnd() }
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
   }
 
@@ -433,7 +453,7 @@ function Block({ task, lane, lanes, color, onOpen, onResize, editing, onEditDone
         <div className="pt-[2px]"><Checkbox checked={task.done} onChange={() => toggle(task.id)} ring={prioColor(task) ?? inkOf(color)} size={12} /></div>
         <div className="min-w-0">
           {editing ? (
-            <BlockTitleInput
+            <TitleInput className="text-[12px] font-semibold leading-4"
               onSave={t => { if (t) { update(task.id, { title: t }); onEditDone() } else { del(task.id); onEditDone() } }} />
           ) : (
             <div className={`text-[12px] font-semibold leading-4 ${twoLines ? 'line-clamp-2' : 'truncate'} ${task.done ? 'text-ink-3 font-medium' : ''} ${task.title ? '' : 'text-ink-3'}`} style={task.done || !task.title ? undefined : { color: inkOf(color) }}>{task.title || '新任务'}</div>
@@ -446,20 +466,6 @@ function Block({ task, lane, lanes, color, onOpen, onResize, editing, onEditDone
         <div className="w-6 h-[3px] rounded-full" style={{ background: inkOf(color), opacity: .5 }} />
       </div>
     </div>
-  )
-}
-
-/** 画完块后就地起名：回车保存，Esc 或留空就把块删掉 */
-function BlockTitleInput({ onSave }: { onSave: (title: string) => void }) {
-  const [v, setV] = useState('')
-  const done = useRef(false)
-  const finish = (t: string) => { if (done.current) return; done.current = true; onSave(t.trim()) }
-  return (
-    <input autoFocus value={v} onChange={e => setV(e.target.value)} placeholder="任务名称"
-      onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}
-      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); finish(v) } if (e.key === 'Escape') finish('') }}
-      onBlur={() => finish(v)}
-      className="w-full bg-transparent outline-none text-[12px] font-semibold leading-4 placeholder:text-ink-3" />
   )
 }
 

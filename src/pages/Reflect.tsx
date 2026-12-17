@@ -9,12 +9,21 @@ import { startOfMonth, endOfMonth, eachDayOfInterval, format, getISODay } from '
 import { todayStr, shiftDate, fmtDate, humanDate, weekDays, daysFromToday, toDate, DATE_FMT } from '../lib/time'
 import { useIsMobile } from '../lib/useMedia'
 
+/**
+ * 反思按「回顾的那天」存：reflections[D] 写的是 D 这天，tomorrow 字段是 D 的第二天最重要的一件事。
+ * 她一般第二天早上起来写（2026-12-17 她说的），所以页面默认打开昨天，第三问就成了「今天最重要的一件事」。
+ */
 type Key = 'good' | 'blocked' | 'tomorrow'
-const PROMPTS: { key: Key; label: string; hint: string; color: string; Icon: typeof ThumbsUpIcon }[] = [
-  { key: 'good', label: '做得好的', hint: '哪怕只有一件小事', color: 'var(--green)', Icon: ThumbsUpIcon },
-  { key: 'blocked', label: '卡住的地方', hint: '时间不够、没想清楚，还是不想做', color: 'var(--orange)', Icon: BarricadeIcon },
-  { key: 'tomorrow', label: '明天最重要的一件事', hint: '只写一件', color: 'var(--blue)', Icon: TargetIcon },
+const PROMPTS: { key: Key; hint: string; color: string; Icon: typeof ThumbsUpIcon }[] = [
+  { key: 'good', hint: '哪怕只有一件小事', color: 'var(--green)', Icon: ThumbsUpIcon },
+  { key: 'blocked', hint: '时间不够、没想清楚，还是不想做', color: 'var(--orange)', Icon: BarricadeIcon },
+  { key: 'tomorrow', hint: '只写一件', color: 'var(--blue)', Icon: TargetIcon },
 ]
+/** 昨天 / 今天 / 明天，再远就写几月几日 */
+const rel = (d: string) => {
+  const n = daysFromToday(d)
+  return n === 0 ? '今天' : n === 1 ? '明天' : n === -1 ? '昨天' : fmtDate(d, 'M月d日')
+}
 
 /** 某天的完成情况：完成 = 那天勾掉的 + 排在那天且已完成的；没做 = 排在那天还没勾的 */
 function dayStats(tasks: Task[], d: string) {
@@ -25,10 +34,11 @@ function dayStats(tasks: Task[], d: string) {
 }
 const written = (r?: Reflection) => !!r && !!(r.good || r.blocked || r.tomorrow)
 
-/** 连着写了几天反思：从这天往前数；看的是今天且今天还没写，就从昨天开始数（今天还没过完不算断） */
+/** 连着写了几天反思：从这天往前数。昨天的反思今天早上才写、今天的明天早上才写，这两天还空着不算断 */
 function streakOf(reflections: Record<string, Reflection>, date: string) {
   let d = date
-  if (!written(reflections[d]) && d === todayStr()) d = shiftDate(d, -1)
+  const pending = shiftDate(todayStr(), -1)
+  while (!written(reflections[d]) && d >= pending) d = shiftDate(d, -1)
   let n = 0
   while (written(reflections[d])) { n++; d = shiftDate(d, -1) }
   return n
@@ -36,7 +46,8 @@ function streakOf(reflections: Record<string, Reflection>, date: string) {
 
 export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
   const mobile = useIsMobile()
-  const [date, setDate] = useState(todayStr())
+  const home = shiftDate(todayStr(), -1)
+  const [date, setDate] = useState(home)
   const tasks = useStore(s => s.tasks)
   const reflections = useStore(s => s.reflections)
   const save = useStore(s => s.saveReflection)
@@ -59,6 +70,8 @@ export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
   const weekSoFar = week.filter(w => w.d <= today)
   const weekDone = weekSoFar.reduce((n, w) => n + w.done.length, 0)
   const weekTotal = weekSoFar.reduce((n, w) => n + w.total, 0)
+  // 默认看昨天，周一打开看到的是上周，数字卡的名字跟着变
+  const weekLabel = week.some(w => w.d === today) ? '本周完成' : week.some(w => w.d === shiftDate(today, -7)) ? '上周完成' : '那周完成'
   const streak = useMemo(() => streakOf(reflections, date), [reflections, date])
   const history = Object.values(reflections)
     .filter(x => x.date !== date && written(x))
@@ -66,12 +79,15 @@ export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
 
   // 没做的挪去哪天：看过去的日子挪到今天，看今天或以后挪到下一天
   const moveTo = date < today ? today : shiftDate(date, 1)
-  const moveLabel = moveTo === today ? '今天' : daysFromToday(moveTo) === 1 ? '明天' : fmtDate(moveTo, 'M月d日')
-  // 「明天最重要的一件事」一键变成下一天的任务；已经有同名任务就显示已加
+  const moveLabel = rel(moveTo)
+  // 第三问「下一天最重要的一件事」一键变成下一天的任务；已经有同名任务就显示已加。下一天已经过去了就不给加
   const next = shiftDate(date, 1)
   const focus = draft.tomorrow.trim()
   const focusAdded = !!focus && tasks.some(t => t.date === next && t.title.trim() === focus)
-  const nextLabel = daysFromToday(next) === 1 ? '明天' : fmtDate(next, 'M月d日')
+  const nextLabel = rel(next)
+  // 问题跟着看的那天走：看昨天 → 昨天做得好的 / 昨天卡住的地方 / 今天最重要的一件事
+  const dayWord = Math.abs(daysFromToday(date)) <= 1 && date <= today ? rel(date) : ''
+  const labels: Record<Key, string> = { good: `${dayWord}做得好的`, blocked: `${dayWord}卡住的地方`, tomorrow: `${nextLabel}最重要的一件事` }
 
   return (
     <div className="flex flex-col h-full">
@@ -102,7 +118,7 @@ export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
             })}
             </div>
             <div className="flex items-center gap-1.5 pb-1 no-select">
-              {!isToday && <button onClick={() => setDate(today)} className="h-8 px-3 rounded-full bg-surface text-accent text-[13px] font-semibold pressable">今天</button>}
+              {date !== home && <button onClick={() => setDate(home)} className="h-8 px-3 rounded-full bg-surface text-accent text-[13px] font-semibold pressable">回到昨天</button>}
               <div className="flex items-center rounded-full bg-surface h-8">
                 <button onClick={() => setDate(shiftDate(date, -7))} aria-label="上一周" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretLeftIcon size={15} weight="bold" /></button>
                 <button onClick={() => setDate(shiftDate(date, 7))} aria-label="下一周" className="w-8 h-8 flex items-center justify-center text-ink-2 hover:text-ink"><CaretRightIcon size={15} weight="bold" /></button>
@@ -130,7 +146,7 @@ export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
               </section>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-1 lg:grid-rows-2 lg:gap-4">
                 <StatCard icon={<NotebookIcon size={17} weight="duotone" />} color="var(--purple)" label="连续反思" n={streak} unit="天" />
-                <StatCard icon={<ListChecksIcon size={17} weight="duotone" />} color="var(--blue)" label="本周完成" n={weekDone} unit={weekTotal ? `/ ${weekTotal} 件` : '件'} />
+                <StatCard icon={<ListChecksIcon size={17} weight="duotone" />} color="var(--blue)" label={weekLabel} n={weekDone} unit={weekTotal ? `/ ${weekTotal} 件` : '件'} />
               </div>
             </div>
 
@@ -162,16 +178,16 @@ export default function Reflect({ onOpen }: { onOpen: (id: string) => void }) {
             <div className="lg:[&>*:first-child]:mt-8">
               <h2 className="text-[17px] font-semibold mt-7 mb-2 px-1">写几句</h2>
               <div className="space-y-3">
-            {PROMPTS.map(({ key, label, hint, color, Icon }) => (
+            {PROMPTS.map(({ key, hint, color, Icon }) => (
               <label key={key} className="card block px-4 pt-3.5 pb-3">
                 <div className="flex items-center gap-2 mb-1" style={{ color }}>
                   <Icon size={20} weight="duotone" className="shrink-0" />
-                  <span className="text-[15px] font-semibold">{label}</span>
+                  <span className="text-[15px] font-semibold">{labels[key]}</span>
                 </div>
                 <textarea value={draft[key]} onChange={e => edit(key, e.target.value)} rows={1}
                   className="w-full resize-none bg-transparent outline-none text-[15px] leading-[1.6] placeholder:text-ink-3 min-h-[26px]"
                   style={{ fieldSizing: 'content' } as React.CSSProperties} placeholder={hint} />
-                {key === 'tomorrow' && focus && (
+                {key === 'tomorrow' && focus && (focusAdded || next >= today) && (
                   <div className="flex justify-end pt-1">
                     {focusAdded
                       ? <span className="h-8 flex items-center gap-1.5 text-[13px] font-medium text-green"><CheckCircleIcon size={16} weight="fill" />已在{nextLabel}的任务里</span>

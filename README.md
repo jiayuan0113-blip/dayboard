@@ -8,11 +8,14 @@ I plan my week on my Mac and jot things down on my phone. Most of the time I onl
 
 ## What it does
 
-- **Schedule**: day and week timeline. Drag a task from the Unscheduled tray onto the grid to give it a time, drag a block's bottom edge to change its length, or press and drag on empty time to create one (long-press 0.4 s on touch screens). Things I want to do today without a fixed time sit in a row at the top.
+- **Schedule**: day, week and month views.
+  - **Week**: a timeline grid. Drag a task from the Unscheduled tray onto the grid to give it a time, drag a block's bottom edge to change its length, or press and drag on empty time to create one (long-press 0.4 s on touch screens). Things for a day without a fixed time sit in a row at the top.
+  - **Month**: laid out like TickTick's month view. On a Mac each day shows as many tasks as fit, with "N more" opening the rest; tasks can be added inline or dragged to another day. On the phone each day shows up to three tiny bars, and the picked day's tasks are listed underneath.
+  - **Day**: a vertical line with one capsule per task, its height following the task's length, instead of an hour grid. Each capsule gets an icon picked from the task's title or list (a fork and knife for lunch, people for a meeting), falling back to a fixed pick per task. Free time between tasks reads "free 1 h 45 min"; tapping that row on the phone, or its hover + on a Mac, adds a task there. A "now" marker sits between tasks. On the phone the no-fixed-time card can be collapsed.
 - **Lists**: folders and lists, plus four smart lists (Today, Next 7 days, Inbox, All). Overdue tasks are grouped and can be moved to today in one tap.
 - **Matrix**: important × urgent grid. Dragging a card into another quadrant changes its priority; each quadrant is grouped by date.
-- **Reflect**: completion rate for each day of the week, what got done and what didn't, one tap to move the rest to tomorrow, and three short prompts (what went well, where I got stuck, the one thing for tomorrow) that save as I type. The "one thing for tomorrow" can be added as tomorrow's task.
-- **Quick capture**: typing `#name` in a task title files it into that list, and creates the list if it doesn't exist. On the phone, a + button on every page adds to today (on Schedule) or to the Inbox (everywhere else).
+- **Reflect**: completion rate for each day of the week, what got done and what didn't, one tap to move the rest to the next day, and three short prompts that save as I type. It opens on yesterday, because I write it the next morning, so the prompts read: what went well yesterday, where I got stuck, and the one thing for today. That last answer can be added as a task with one tap.
+- **Quick capture**: typing `#name` in a task title files it into that list, and creates the list if it doesn't exist. On the phone, a + button on every page adds to the day I'm looking at (on Schedule) or to the Inbox (everywhere else).
 - **Sync** (optional): sign in with email and password, and changes show up on my other devices in real time.
 - **AI sorting** (optional, runs on my Mac): tasks I haven't filed yet get a list and a quadrant from Claude, based on how I filed my own earlier tasks.
 
@@ -20,20 +23,29 @@ I plan my week on my Mac and jot things down on my phone. Most of the time I onl
 
 All data below is made-up demo data. The interface is in Chinese.
 
-![Week view on a Mac](screenshots/01-week-schedule-desktop.png)
-Week view on a Mac: the timeline, with unscheduled tasks on the right ready to drag in.
+![Month view on a Mac](screenshots/01-month-desktop.png)
+Month view on a Mac, with unscheduled tasks on the right ready to drag in.
 
-![Reflect page on a Mac](screenshots/02-reflect-desktop.jpg)
-Reflect page: today's completion rate, what's left, and the three prompts.
+![Week view on a Mac](screenshots/02-week-desktop.png)
+Week view: the timeline grid, with a red line at the current time.
+
+![Reflect page on a Mac](screenshots/03-reflect-desktop.jpg)
+Reflect page, opened on yesterday: its completion rate, what's left, and the three prompts.
 
 <table>
   <tr>
-    <td><img src="screenshots/03-day-schedule-phone.png" width="250" alt="Day view on a phone"></td>
-    <td><img src="screenshots/04-matrix-phone.png" width="250" alt="Matrix on a phone"></td>
-    <td><img src="screenshots/05-lists-phone.png" width="250" alt="Lists on a phone"></td>
+    <td><img src="screenshots/04-day-phone.png" width="250" alt="Day view on a phone"></td>
+    <td><img src="screenshots/05-month-phone.png" width="250" alt="Month view on a phone"></td>
   </tr>
   <tr>
-    <td>Day view on the phone</td>
+    <td>Day view: capsules on a line, free time between them</td>
+    <td>Month view, with the picked day listed below</td>
+  </tr>
+  <tr>
+    <td><img src="screenshots/06-matrix-phone.png" width="250" alt="Matrix on a phone"></td>
+    <td><img src="screenshots/07-lists-phone.png" width="250" alt="Lists on a phone"></td>
+  </tr>
+  <tr>
     <td>Important × urgent matrix</td>
     <td>Smart lists and folders</td>
   </tr>
@@ -41,7 +53,7 @@ Reflect page: today's completion rate, what's left, and the three prompts.
 
 ## How it's built
 
-React 19, TypeScript, Vite, Tailwind CSS v4, dnd-kit for drag and drop, zustand for state, vite-plugin-pwa for the installable app, and Supabase (Postgres, auth, realtime) for the optional sync.
+React 19, TypeScript, Vite, Tailwind CSS v4, dnd-kit for drag and drop, zustand for state, Phosphor for icons, vite-plugin-pwa for the installable app, and Supabase (Postgres, auth, realtime) for the optional sync.
 
 A few decisions worth pointing out:
 
@@ -51,7 +63,7 @@ A few decisions worth pointing out:
 
 ## Status
 
-I built it for myself. Development ran from 28 October to 16 December 2026: 33 commits in my private repo, all written with Claude as my coding agent. This public copy starts from a single snapshot with demo data in place of mine. I deploy it on Vercel and open it from my phone's home screen.
+I built it for myself. Development ran from 28 October to 17 December 2026: 41 commits in my private repo, all written with Claude as my coding agent. This public copy is updated in snapshots, with demo data in place of mine. I deploy it on Vercel and open it from my phone's home screen.
 
 ## How to run
 
